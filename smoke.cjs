@@ -5,7 +5,7 @@ try{
 const p=await b.newPage();p.setDefaultTimeout(3000)
 p.on('pageerror',e=>console.error(e));await p.route('https://**',r=>r.abort())
 await p.route('http://127.0.0.1:8047/**',r=>{const name=new URL(r.request().url()).pathname.slice(1)||'index.html';return r.fulfill({path:name})})
-await p.goto('http://127.0.0.1:8047/')
+await p.goto('http://127.0.0.1:8047/?demo')
 await p.waitForSelector('.hero')
 for(let k of ['coverage','rates','pick','track/SAT-2026-1001','merchant','orders','wallet','risk','bulk','tickets','api','send','home']){
 await p.evaluate(k=>location.hash=k,k);await p.waitForTimeout(160)
@@ -27,5 +27,6 @@ await p.selectOption('[name=type]','Document')
 if(!await p.isDisabled('[name=cash]'))throw Error('Document COD')
 }finally{await b.close()}
 })()
+
 
 

@@ -1,4 +1,5 @@
 import {price,statuses,phone,valid,service,id,csv} from './domain.js'
+import {online,authKey,request,stages,actions} from './api.js'
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],main=$('main')
 const [div,dist,up,union]=await Promise.all(['divisions','districts','upazilas','unions'].map(async n=>(await (await fetch(n+'.json')).json())[2].data))
 dist.sort((a,b)=>a.name.localeCompare(b.name))
@@ -93,12 +94,25 @@ function booking(){
  f.onsubmit=async ev=>{ev.preventDefault();let a=update();if(!a)return
  if(rates){sessionStorage.quote=JSON.stringify(a);return go('pick')}
  if(!valid(a.mobile)||!valid(a.senderPhone))return bad()
+ if(online){
+ const button=f.querySelector('button')
+ if(button.disabled)return
+ button.disabled=true
+ try{
+ const p=await request('/parcels',{recipient:a.name,recipientMobile:phone(a.mobile),pickup:a.pickup,
+ destination:a.address+(pin?' ('+pin.map(n=>n.toFixed(5)).join(', ')+')':''),originZone:a.from,targetZone:a.to,
+ item:a.type,weight:+a.kg,cod:a.cash,deliveryMode:a.mode,deliveryService:a.service})
+ go('track/'+p.serial)
+ }catch(e){alert(problem(e));if(e.status===401)render()}finally{button.disabled=false}
+ return
+ }
  let p=parcel({...a,pin,owner:guest?null:user});db.orders.unshift(p);await save();go('track/'+p.code)}
 }
 const bad=()=>alert(t('Check input and Bangladesh mobile number','তথ্য ও মোবাইল নম্বর যাচাই করুন'))
 function track(){
  let p=db.orders.find(x=>x.code===code||x.returnCode===code)
  main.innerHTML=heading(t('Track a parcel','পার্সেল ট্র্যাক করুন'))+search()
+ if(online&&code&&code!==sample)return serverTrace()
  if(!p){if(code)main.innerHTML+=box(t('Parcel not found in this browser','এই ব্রাউজারে পার্সেল পাওয়া যায়নি'));return}
  let path=[D(p.from),D(p.to)]
  main.innerHTML+=grid(box(`<strong>${p.code}</strong> ${p.returnCode?link("track/"+p.returnCode,t("Return ","ফেরত ")+p.returnCode):""}<h2>${tr(p.status)}</h2>${zone(p.from)} → ${zone(p.to)} · ${tr(p.mode)}<p>${t('Recipient','প্রাপক')} •••${phone(p.mobile).slice(-4)} · COD ${money(p.actual??p.cash)}</p>${p.events.map(([s,time])=>`<p>● ${tr(s)} · ${new Date(time).toLocaleString(bn?'bn-BD':'en-GB')}</p>`).join('')}${btn(t('Copy link','লিংক কপি'),'id="copy"')} ${link('contact',t('Get help','সহায়তা'))}`)+box(mapbox+t('Simulated route · Demo rider 07 · Links for new orders work in this browser only.','নমুনা রুট · ডেমো রাইডার ০৭ · নতুন অর্ডারের লিংক শুধু এই ব্রাউজারে কাজ করবে।')))
@@ -196,12 +210,100 @@ Webhook
  }
  $('#logout').onclick=()=>{user=localStorage.merchant='';go('home')}
 }
+function problem(error){
+ const messages={
+ 400:['Check the mobile, password and parcel fields.','মোবাইল, পাসওয়ার্ড ও পার্সেল তথ্য যাচাই করুন।'],
+ 401:['Sign in again or check your credentials.','মোবাইল ও পাসওয়ার্ড যাচাই করে আবার প্রবেশ করুন।'],
+ 403:['Access denied.','প্রবেশাধিকার নেই।'],404:['Parcel not found.','পার্সেল পাওয়া যায়নি।'],
+ 409:['Mobile already registered or parcel status changed. Refresh and try again.','মোবাইল নিবন্ধিত বা পার্সেল অবস্থা বদলেছে। রিফ্রেশ করুন।']}
+ return t(...(messages[error.status]||['API unavailable. Check the server and connection.','সার্ভার ও সংযোগ পরীক্ষা করুন।']))
+}
+const stageLabel=k=>t(...stages[k])
+function signIn(){
+ const credentials=field(t('Mobile number','মোবাইল নম্বর'),'mobile','tel','required autocomplete="username"')+
+ field(t('Password (10–72 bytes)','পাসওয়ার্ড (১০–৭২ বাইট)'),'password','password','required minlength="10" maxlength="72"')
+ main.innerHTML=heading(t('Your account','আপনার অ্যাকাউন্ট'))+grid(
+ box(`<form id="login"><h2>${t('Sign in','প্রবেশ')}</h2>${credentials}${btn(t('Sign in','প্রবেশ'))}</form>`)+
+ box(`<form id="register"><h2>${t('Create account','অ্যাকাউন্ট খুলুন')}</h2>${field(t('Name or business','নাম বা ব্যবসা'),'name')+sel(t('Account type','অ্যাকাউন্টের ধরন'),'role',opt('USER',t('User','ব্যবহারকারী'))+opt('MERCHANT',t('Merchant','মার্চেন্ট')))+credentials+btn(t('Register','নিবন্ধন'))}</form>`))
+ all('main form').forEach(f=>f.onsubmit=async ev=>{
+ ev.preventDefault()
+ const a=data(f)
+ a.mobile=phone(a.mobile)
+ if(!valid(a.mobile))return bad()
+ f.querySelector('button').disabled=true
+ try{
+ const session=await request('/auth/'+f.id,a,true)
+ sessionStorage[authKey]=session.token
+ render()
+ }catch(e){alert(problem(e))}finally{f.querySelector('button').disabled=false}
+ })
+}
+async function portal(){
+ if(!sessionStorage[authKey])return signIn()
+ const key=location.hash
+ main.innerHTML=box(t('Loading account…','অ্যাকাউন্ট লোড হচ্ছে…'))
+ try{
+ const me=await request('/me')
+ if(location.hash!==key)return
+ if(route==='pick'||route==='send'){
+ main.innerHTML=''
+ booking()
+ for(const [k,v] of [['sender',me.displayName],['senderPhone',me.mobile]]){
+ const el=$('#book').elements[k];el.value=v;el.readOnly=true
+ }
+ return
+ }
+ const admin=me.accountRole==='ADMIN',dealer=me.accountRole==='MERCHANT'
+ const [orders,queue,accounts]=await Promise.all([request('/parcels'),dealer&&me.approved?request('/queue'):[],admin?request('/admin/accounts'):[]])
+ if(location.hash!==key)return
+ function card(p){
+ const detail=p.recipient?`<p>${esc(p.senderName)} · ${esc(p.senderMobile)} · ${esc(p.pickup)} → ${esc(p.recipient)} · ${esc(p.recipientMobile)} · ${esc(p.destination)}</p>${tr(p.deliveryMode)} · ${tr(p.deliveryService)} · COD ${money(p.cod)}`:''
+ return box(`<strong>${stageLabel(p.stage)}</strong><h3>${zone(p.originZone)} → ${zone(p.targetZone)} · ${tr(p.item)} · ${p.weight} kg</h3>${link('track/'+p.serial,p.serial)}${detail}
+ <div class="strip">${actions(p,me).map(s=>btn(stageLabel(s),'data-post="/parcels/'+p.serial+'/'+s+'"')).join(' ')}</div>`)
+ }
+ main.innerHTML=`<div class="strip"><h2>${esc(me.displayName)} · ${me.accountRole}</h2>${link('pick',t('Send parcel','পার্সেল পাঠান'),'button')}${btn(t('Refresh','রিফ্রেশ'),'id="refresh"')}${btn(t('Sign out','প্রস্থান'),'id="logout"')}</div>`+
+ (admin?`<details open><summary>${t('Accounts','অ্যাকাউন্ট')} (${accounts.length})</summary>${accounts.map(a=>box(esc(a.displayName)+' · '+esc(a.mobile)+' · '+a.accountRole+' '+(!a.approved?btn(t('Approve merchant','অনুমোদন'),'data-post="/admin/accounts/'+a.id+'/approve"'):'✓'))).join('')}</details>`:'')+
+ (dealer?me.approved?`<h2>${t('Available pickups','পিকআপ অনুরোধ')} (${queue.length})</h2>`+queue.map(p=>card({...p,stage:'REQUESTED'})).join(''):box(t('Awaiting admin approval to accept pickups.','পিকআপ গ্রহণের জন্য অ্যাডমিন অনুমোদনের অপেক্ষায়।')):'')+
+ `<h2>${admin?t('All parcels','সকল পার্সেল'):t('My parcels','আমার পার্সেল')} (${orders.length})</h2>`+field(t('Filter by serial','সিরিয়াল অনুসন্ধান'),'serial','search','')+'<div id="records">'+orders.map(card).join('')+'</div>'
+ $('[name=serial]').oninput=e=>all('#records article').forEach(el=>el.hidden=!el.querySelector('a').textContent.includes(e.target.value.trim().toUpperCase()))
+ $('#refresh').onclick=render
+ $('#logout').onclick=()=>{sessionStorage.removeItem(authKey);go('home')}
+ all('[data-post]').forEach(b=>b.onclick=async()=>{
+ b.disabled=true
+ try{await request(b.dataset.post,{})}catch(e){alert(problem(e))}
+ render()
+ })
+ }catch(e){
+ if(location.hash!==key)return
+ if(e.status===401)return render()
+ main.innerHTML=box(problem(e)+btn(t('Retry','আবার চেষ্টা'),'id="retry"'))
+ $('#retry').onclick=render
+ }
+}
+async function serverTrace(){
+ const serial=code
+ main.innerHTML+='<div id="traceResult">…</div>'
+ const el=$('#traceResult')
+ try{
+ const p=await request('/track/'+encodeURIComponent(serial),undefined,true)
+ if(!el.isConnected)return
+ const path=[D(p.originZone),D(p.targetZone)]
+ el.innerHTML=grid(box(`<strong>${esc(p.serial)}</strong><h2>${stageLabel(p.stage)}</h2>${zone(p.originZone)} → ${zone(p.targetZone)}
+ ${p.events.map(x=>`<p>● ${stageLabel(x.stage)} · ${new Date(x.time).toLocaleString(bn?'bn-BD':'en-GB')}</p>`).join('')}
+ ${btn(t('Copy link','লিংক কপি'),'id="copy"')} ${btn(t('Refresh','রিফ্রেশ'),'id="refresh"')}`)+box(mapbox+t('Illustrative district route','আনুমানিক জেলা রুট')))
+ $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('#copy').textContent='✓'}catch{prompt('URL',location.href)}}
+ $('#refresh').onclick=render
+ initMap()
+ if(map){path.forEach(marker);map.fitBounds(L.polyline(path.map(coords),{dashArray:'6 8'}).addTo(map).getBounds(),{maxZoom:12,padding:[25,25]})}
+ }catch(e){el.textContent=problem(e)}
+}
+
 function render(){
  map?.remove();map=null
  ;[route,code]=(location.hash.slice(1)||'home').split('/')
  document.documentElement.lang=bn?'bn':'en'
- $('header').innerHTML=brand+'<nav>'+nav(pages)+'</nav><div class="actions">'+btn(t('বাংলা','EN'),'id="lang"')+btn(document.documentElement.dataset.theme==='dark'?'☀':'☾','id="theme" aria-label="'+t('Switch theme','থিম পরিবর্তন')+'"')+link('merchant',user?t('Dashboard','ড্যাশবোর্ড'):t('Sign in','প্রবেশ'),'button')+'</div>'
- $('footer').innerHTML=`<div>© Send And Trace · sendandtrace.com<br>${t('Browser demo only · Use fictional data','ব্রাউজার ডেমো · কাল্পনিক তথ্য ব্যবহার করুন')}</div>${link('privacy',t('Privacy','গোপনীয়তা'))}${link('terms',t('Terms','শর্তাবলি'))}<a href="https://github.com/nuhil/bangladesh-geocode">Geo data</a>`
+ $('header').innerHTML=brand+'<nav>'+nav(pages)+'</nav><div class="actions">'+btn(t('বাংলা','EN'),'id="lang"')+btn(document.documentElement.dataset.theme==='dark'?'☀':'☾','id="theme" aria-label="'+t('Switch theme','থিম পরিবর্তন')+'"')+link('merchant',(online?sessionStorage[authKey]:user)?t('Dashboard','ড্যাশবোর্ড'):t('Sign in','প্রবেশ'),'button')+'</div>'
+ $('footer').innerHTML=`<div>© Send And Trace · sendandtrace.com<br>${online?t('API mode · Rates are estimates','এপিআই মোড · চার্জ আনুমানিক'):t('Browser demo only · Use fictional data','ব্রাউজার ডেমো · কাল্পনিক তথ্য ব্যবহার করুন')}</div>${link('privacy',t('Privacy','গোপনীয়তা'))}${link('terms',t('Terms','শর্তাবলি'))}<a href="https://github.com/nuhil/bangladesh-geocode">Geo data</a>`
  $('#lang').onclick=()=>{
  let previousPin=map&&output?.textContent;let values=all('main input:not([type=file]),main select').map(x=>x.value)
  bn=!bn;localStorage.lang=bn?'bn':'en';render()
@@ -210,7 +312,8 @@ function render(){
  }
  $('#theme').onclick=()=>{let h=document.documentElement;h.dataset.theme=localStorage.theme=h.dataset.theme==='dark'?'light':'dark';$('#theme').textContent=h.dataset.theme==='dark'?'☀':'☾'}
  main.innerHTML=''
- if(Object.hasOwn(tools,route))merchant()
+ if(online&&(route==='pick'||Object.hasOwn(tools,route)))portal()
+ else if(Object.hasOwn(tools,route))merchant()
  else if(route==='coverage')coverage()
  else if(['rates','pick'].includes(route))booking()
  else if(route==='track')track()
@@ -218,8 +321,8 @@ function render(){
  else if(route==='contact'){main.innerHTML=heading(t('Contact us','যোগাযোগ'))+t('Hotline and office pending confirmation.','হটলাইন ও অফিসের তথ্য এখনো নিশ্চিত হয়নি।');message(false)}
  else if(route==='about')main.innerHTML=heading(t('About Send And Trace','আমাদের পরিচিতি'))+box(t('We aim to simplify parcel delivery for households and online shops across Bangladesh. This prototype demonstrates pickup, point collection, returns and COD settlement.','বাংলাদেশে পরিবার ও অনলাইন দোকানের জন্য পার্সেল ডেলিভারি সহজ করাই আমাদের লক্ষ্য। এখানে পিকআপ, পয়েন্ট সংগ্রহ, ফেরত ও সিওডির ডেমো দেখুন।'))
  else if(['terms','privacy'].includes(route)){
- main.innerHTML=box(t('Demo only. No real delivery or payment. Orders are stored in this browser. Map tiles load from OpenStreetMap.','শুধু ডেমো। বাস্তব ডেলিভারি বা পেমেন্ট নেই। অর্ডার এই ব্রাউজারে সংরক্ষিত। ম্যাপ OpenStreetMap থেকে আসে।')+btn(t('Reset demo','ডেমো মুছুন'),'id="reset"'))
- $('#reset').onclick=()=>{if(confirm(t('Delete demo records?','ডেমো তথ্য মুছবেন?'))){localStorage.removeItem('sat.db');localStorage.removeItem('merchant');location.reload()}}
+ main.innerHTML=box(online?t('Accounts and parcel data are stored on the API server. Tracking links share route and status. Map tiles load from OpenStreetMap.','অ্যাকাউন্ট ও পার্সেলের তথ্য সার্ভারে সংরক্ষিত। ট্র্যাকিং লিংকে রুট ও অবস্থা দেখা যায়। মানচিত্র OpenStreetMap থেকে আসে।'):t('Demo only. No real delivery or payment. Orders are stored in this browser. Map tiles load from OpenStreetMap.','শুধু ডেমো। বাস্তব ডেলিভারি বা পেমেন্ট নেই। অর্ডার এই ব্রাউজারে সংরক্ষিত। ম্যাপ OpenStreetMap থেকে আসে।')+btn(t('Reset demo','ডেমো মুছুন'),'id="reset"'))
+ if($('#reset'))$('#reset').onclick=()=>{if(confirm(t('Delete demo records?','ডেমো তথ্য মুছবেন?'))){localStorage.removeItem('sat.db');localStorage.removeItem('merchant');location.reload()}}
  }
  else main.innerHTML=home()
  if($('#search'))$('#search').onsubmit=e=>{e.preventDefault();let s=$('#search input').value.trim();try{let url=new URL(s);s=url.origin===location.origin||url.hostname==='sendandtrace.com'?url.hash.split('/')[1]||url.searchParams.get('code')||'':''}catch{}go('track/'+(/^SAT-[\w-]+$/i.test(s)?s.toUpperCase():'invalid'))}
