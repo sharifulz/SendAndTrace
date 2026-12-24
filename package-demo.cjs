@@ -1,0 +1,6 @@
+const fs=require('fs')
+const read=name=>fs.readFileSync(name,'utf8').replace(/^\uFEFF/,'')
+const geo=['divisions','districts','upazilas','unions'].map(n=>JSON.parse(read(n+'.json'))[2].data.map(({id,name,bn_name,lat,lon,division_id,district_id,upazilla_id})=>({id,name,bn_name,lat,lon,division_id,district_id,upazilla_id})))
+const script=read('domain.js').replaceAll('export ','')+'\n'+read('app.js').replace(/^import .+$/m,'').replace(/await Promise.all.+$/m,()=>JSON.stringify(geo)).replace('src="truck.svg"','src="data:image/svg+xml;base64,'+Buffer.from(read('truck.svg')).toString('base64')+'"')
+const html=read('index.html').replace(/<link rel="stylesheet".*<\/script>/,()=>'<style>'+read('leaflet.css')+read('style.css')+'</style><script>/*'+read('LICENSE')+read('geo-license.txt')+'*/\n'+read('leaflet.js')+'\n</script><script type="module">'+script+'\n</script>')
+fs.writeFileSync('Send-And-Trace.html',html)

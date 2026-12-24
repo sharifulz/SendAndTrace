@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 400">
+<defs>
+<linearGradient id="g" x2=".3" y2="1"><stop stop-color="#28ceac"/><stop offset="1" stop-color="#008978"/></linearGradient>
+<linearGradient id="w" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dfefed"/></linearGradient>
+<g id="wheel"><circle r="33" fill="#102b40"/><circle r="23" fill="#385467"/><circle r="16" fill="#e2f4ef"/><circle r="8" fill="#95b2b7"/></g>
+<g id="box"><path fill="#f5a44e" d="M0 0h75v62H0z"/><path fill="#d67b32" d="M75 0l20 -10v60L75 62"/><path fill="#ffce83" d="M0 0l20 -10h75L75 0"/><path fill="#ffe4ae" d="M30 0h16v24H30z"/><path stroke="#a05223" stroke-width="3" d="M9 48h19M9 54h12"/></g>
+</defs>
+<circle cx="295" cy="205" r="178" fill="#b7efdf"/>
+<path fill="#8cdcca" d="M40 315V205h36v-49h41v88h240v-71h36v-47h43v97h20v-42h37v134"/>
+<path fill="none" stroke="#069c87" stroke-width="3" stroke-dasharray="7 8" d="M35 182Q92 50 214 85T371 60Q445 12 469 97"/>
+<g transform="translate(468 68)"><path fill="#ff8943" d="M0 64Q-34 27 -34 4a34 34 0 1168 0Q34 27 0 64"/><circle cy="4" r="14" fill="white"/></g>
+<ellipse cx="282" cy="339" rx="253" ry="16" fill="#077466" opacity=".17"/>
+<rect x="102" y="128" width="261" height="172" rx="14" fill="#94c7c4"/>
+<rect x="117" y="122" width="246" height="175" rx="12" fill="url(#w)"/>
+<path d="M116 266h247v29H116z" fill="url(#g)"/>
+<path d="M122 289h375v25H122z" fill="#203d50"/>
+<path fill="url(#g)" d="M368 166h54q16 0 26 14l40 58q13 5 13 23v43H368z"/>
+<path fill="#193e52" d="M382 182h42q6 0 12 9l30 45h-84z"/>
+<path fill="#426576" d="M391 189h29l32 40h-16z"/>
+<rect x="483" y="259" width="18" height="13" rx="4" fill="#ffe692"/><rect x="470" y="290" width="40" height="16" rx="6" fill="#173448"/>
+<path stroke="#164558" stroke-width="5" d="M384 250h17"/>
+<use href="#wheel" x="195" y="309"/><use href="#wheel" x="422" y="309"/>
+<path fill="#009b80" d="M148 189h43l-15 15h-20zm10 21h30l-23 23 4-16z"/>
+<text x="197" y="216" font-size="29" font-family="Arial" font-weight="900" fill="#16384a" letter-spacing="-1">Send<tspan fill="#009b80">&amp;</tspan>Trace</text>
+<use href="#box" x="53" y="279"/><use href="#box" transform="translate(66 231) scale(.76)"/>
+<path stroke="#079d85" stroke-width="6" stroke-linecap="round" d="M24 211h60M48 193h38M33 231h16"/>
+</svg>
